@@ -7,7 +7,7 @@ UM_        := $(ECHOESCAPE)<make$(ECHOESCAPE)>
 .PHONY : usage
 
 usage : convention_usage
-	@echo $(ECHOQUOTE)usage: make [remote] realclean$(ECHOESCAPE)|clean$(ECHOESCAPE)|(release$(ECHOESCAPE)|debug$(ECHOESCAPE)|coverage [test [fulllog]])$(ECHOESCAPE)|coverage_gitdiff|check$(ECHOQUOTE)
+	@echo $(ECHOQUOTE)usage: make [remote] realclean$(ECHOESCAPE)|clean$(ECHOESCAPE)|(release$(ECHOESCAPE)|checked$(ECHOESCAPE)|debug$(ECHOESCAPE)|coverage [test [fulllog]])$(ECHOESCAPE)|coverage_gitdiff|check$(ECHOQUOTE)
 	@echo $(ECHOQUOTE)usage: make  remote  shell$(ECHOQUOTE)
 	@echo $(ECHOQUOTE)usage: note: check:          winnt   winnt mingw $(ECHOESCAPE)<- winnt: gcc $(ECHOESCAPE)& cl$(ECHOQUOTE)
 	@echo $(ECHOQUOTE)usage: note: check:          mingw   mingw mingw $(ECHOESCAPE)<- winnt: gcc$(ECHOQUOTE)

@@ -33,16 +33,19 @@ else
     include $(TOP.dir)/mak/mak-unix.mak
 endif
 
-.PHONY: release debug coverage check help realclean
+.PHONY: release checked debug coverage check help realclean
 
 help::
-	@echo $(ECHOQUOTE)make: usage: [SXE_LOG_LEVEL=7] [MAKE_DEBUG=1] [MAKE_DIR=/mnt/rd] make release$(ECHOESCAPE)|debug$(ECHOESCAPE)|coverage$(ECHOESCAPE)|check help$(ECHOESCAPE)|realclean$(ECHOESCAPE)|clean$(ECHOESCAPE)|<target>$(ECHOQUOTE)
+	@echo $(ECHOQUOTE)make: usage: [SXE_LOG_LEVEL=7] [MAKE_DEBUG=1] [MAKE_DIR=/mnt/rd] make release$(ECHOESCAPE)|checked($ECHOESCAPE)|debug$(ECHOESCAPE)|coverage$(ECHOESCAPE)|check help$(ECHOESCAPE)|realclean$(ECHOESCAPE)|clean$(ECHOESCAPE)|<target>$(ECHOQUOTE)
 
 all: help
 
 include $(TOP.dir)/mak/mak-convention.mak
 
 release:
+	@echo $(ECHOQUOTE)make: building: folder    : $(MAKE.dir)/$(DST.dir)$(ECHOQUOTE)
+
+checked:
 	@echo $(ECHOQUOTE)make: building: folder    : $(MAKE.dir)/$(DST.dir)$(ECHOQUOTE)
 
 debug:
@@ -57,6 +60,7 @@ ifneq ($(OS),Windows_NT)
 	$(MAKE)      -f GNUmakefile.mak coverage realclean
 endif
 	$(MAKE)      -f GNUmakefile.mak debug    realclean
+	$(MAKE)      -f GNUmakefile.mak checked  realclean
 	$(MAKE)      -f GNUmakefile.mak release  realclean
 ifneq ($(OS),Windows_NT)
 	$(MAKE) -j 2 -f GNUmakefile.mak coverage     tests-for-libsxe
@@ -64,6 +68,8 @@ ifneq ($(OS),Windows_NT)
 endif
 	$(MAKE) -j 2 -f GNUmakefile.mak debug        tests-for-libsxe
 	$(MAKE)      -f GNUmakefile.mak debug    run-tests-for-libsxe
+	$(MAKE) -j 2 -f GNUmakefile.mak checked      tests-for-libsxe
+	$(MAKE)      -f GNUmakefile.mak checked  run-tests-for-libsxe
 	$(MAKE) -j 2 -f GNUmakefile.mak release      tests-for-libsxe
 	$(MAKE)      -f GNUmakefile.mak release  run-tests-for-libsxe
 	@echo
@@ -76,12 +82,20 @@ ifneq ($(filter release,$(MAKECMDGOALS)),)
     COVERAGE        := 0
     RELEASE_TYPE    := release
     DST.dir         := build-$(OS_name)-$(OS_bits)-$(RELEASE_TYPE)
+else ifneq ($(filter checked,$(MAKECMDGOALS)),)
+    DEBUG           := 0
+    COVERAGE        := 0
+    RELEASE_TYPE    := checked
+    DST.dir         := build-$(OS_name)-$(OS_bits)-$(RELEASE_TYPE)
+    CFLAGS          += $(CC_DEF)SXE_RELEASE=1 $(CC_DEF)MAK_CHECKED=1 $(CFLAGS_CHECKED)
+    LINK_FLAGS      += $(LINKFLAGS_CHECKED)
 else ifneq ($(filter debug,$(MAKECMDGOALS)),)
     DEBUG           := 1
     COVERAGE        := 0
     RELEASE_TYPE    := debug
     DST.dir         := build-$(OS_name)-$(OS_bits)-$(RELEASE_TYPE)
-    CFLAGS          += $(CC_DEF)SXE_DEBUG=1 $(CFLAGS_DEBUG)
+    CFLAGS          += $(CC_DEF)SXE_DEBUG=1 $(CC_DEF)MAK_CHECKED=1 $(CFLAGS_DEBUG) $(CFLAGS_CHECKED)
+    LINK_FLAGS      += $(LINKFLAGS_CHECKED)
 else ifneq ($(filter coverage,$(MAKECMDGOALS)),)
     DEBUG           := 0
     COVERAGE        := 1
@@ -97,11 +111,23 @@ else
 endif
 
 ifneq ($(filter release,$(MAKECMDGOALS)),)
+    ifneq ($(filter checked,$(MAKECMDGOALS)),)
+        $(error make: do not specify both release and checked goals)
+    endif
     ifneq ($(filter debug,$(MAKECMDGOALS)),)
         $(error make: do not specify both release and debug goals)
     endif
     ifneq ($(filter coverage,$(MAKECMDGOALS)),)
         $(error make: do not specify both release and coverage goals)
+    endif
+endif
+
+ifneq ($(filter checked,$(MAKECMDGOALS)),)
+    ifneq ($(filter debug,$(MAKECMDGOALS)),)
+        $(error make: do not specify both checked and debug goals)
+    endif
+    ifneq ($(filter coverage,$(MAKECMDGOALS)),)
+        $(error make: do not specify both checked and coverage goals)
     endif
 endif
 

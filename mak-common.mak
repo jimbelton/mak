@@ -25,6 +25,8 @@
 #   LIB_DEPENDENCIES       = List of all the package names (removing lib-) of the libraries that the package depends on
 #   CONVENTION_OPTOUT_LIST = List of the packages to opt out of convention checks (e.g: lib-mock lib-port)
 #   COVERAGE_OPTOUT_LIST   = List of the packages to opt out of coverage   checks (e.g: lib-mock lib-port)
+#   LINK_DLLS              = Linker flags for DLLS, also used as dependencies for created DLLs. Defaults to -lm (historical)
+#   LINK_FLAGS             = Other linker flags. Defaults to -g and automatically includes LINK_DLLS
 
 MAK_VERSION ?= 1
 
@@ -60,34 +62,60 @@ CFLAGS   += $(CC_DEF)SXE_RELEASE_TYPE=\"$(RELEASE_TYPE)\"
 CXXFLAGS += $(CC_DEF)SXE_RELEASE_TYPE=\"$(RELEASE_TYPE)\"
 
 ifneq ($(filter release,$(MAKECMDGOALS)),)
-    DEBUG    := 0
-    COVERAGE := 0
+    DEBUG        := 0
+    COVERAGE     := 0
     RELEASE_TYPE := release
-    DST.dir  := build-$(OS_name)-$(OS_bits)-$(RELEASE_TYPE)
-    CFLAGS   += $(CC_DEF)SXE_RELEASE=1
-    CXXFLAGS += $(CC_DEF)SXE_RELEASE=1
+    DST.dir      := build-$(OS_name)-$(OS_bits)-$(RELEASE_TYPE)
+    CFLAGS       += $(CC_DEF)SXE_RELEASE=1
+    CXXFLAGS     += $(CC_DEF)SXE_RELEASE=1
 else ifneq ($(filter debug,$(MAKECMDGOALS)),)
-    DEBUG    := 1
-    COVERAGE := 0
+    DEBUG        := 1
+    COVERAGE     := 0
     RELEASE_TYPE := debug
-    DST.dir  := build-$(OS_name)-$(OS_bits)-$(RELEASE_TYPE)
-    CFLAGS   += $(CC_DEF)SXE_DEBUG=1 $(CFLAGS_DEBUG)
-    CXXFLAGS += $(CC_DEF)SXE_DEBUG=1 $(CXXFLAGS_DEBUG)
+    DST.dir      := build-$(OS_name)-$(OS_bits)-$(RELEASE_TYPE)
+ifdef MAKE_DEBUG_NO_ASAN
+    CFLAGS       += $(CC_DEF)SXE_DEBUG=1 $(CFLAGS_DEBUG)
+    CXXFLAGS     += $(CC_DEF)SXE_DEBUG=1 $(CXXFLAGS_DEBUG)
+else
+    CFLAGS       += $(CC_DEF)SXE_DEBUG=1 $(CC_DEF)MAK_CHECKED=1 $(CFLAGS_DEBUG) $(CFLAGS_CHECKED)
+    CXXFLAGS     += $(CC_DEF)SXE_DEBUG=1 $(CC_DEF)MAK_CHECKED=1 $(CXXFLAGS_DEBUG) $(CXXFLAGS_CHECKED)
+    LINK_FLAGS   += $(LINKFLAGS_CHECKED)
+endif
+else ifneq ($(filter checked,$(MAKECMDGOALS)),)
+    DEBUG        := 0
+    COVERAGE     := 0
+    RELEASE_TYPE := checked
+    DST.dir      := build-$(OS_name)-$(OS_bits)-$(RELEASE_TYPE)
+    CFLAGS       += $(CC_DEF)SXE_RELEASE=1 $(CC_DEF)MAK_CHECKED=1 $(CFLAGS_CHECKED)
+    CXXFLAGS     += $(CC_DEF)SXE_RELEASE=1 $(CC_DEF)MAK_CHECKED=1 $(CXXFLAGS_CHECKED)
+    LINK_FLAGS   += $(LINKFLAGS_CHECKED)
 else ifneq ($(filter coverage,$(MAKECMDGOALS)),)
-    DEBUG    := 0
-    COVERAGE := 1
+    DEBUG        := 0
+    COVERAGE     := 1
     RELEASE_TYPE := release-coverage
-    DST.dir  := build-$(OS_name)-$(OS_bits)-release-coverage
-    CFLAGS   += $(CC_DEF)SXE_RELEASE=1 $(CC_DEF)SXE_COVERAGE=1
-    CXXFLAGS += $(CC_DEF)SXE_RELEASE=1 $(CC_DEF)SXE_COVERAGE=1
+    DST.dir      := build-$(OS_name)-$(OS_bits)-release-coverage
+    CFLAGS       += $(CC_DEF)SXE_RELEASE=1 $(CC_DEF)SXE_COVERAGE=1
+    CXXFLAGS     += $(CC_DEF)SXE_RELEASE=1 $(CC_DEF)SXE_COVERAGE=1
 endif
 
 ifneq ($(filter release,$(MAKECMDGOALS)),)
+    ifneq ($(filter checked,$(MAKECMDGOALS)),)
+        $(error make[$(MAKELEVEL)]: do not specify both release and checked goals)
+    endif
     ifneq ($(filter debug,$(MAKECMDGOALS)),)
         $(error make[$(MAKELEVEL)]: do not specify both release and debug goals)
     endif
     ifneq ($(filter coverage,$(MAKECMDGOALS)),)
         $(error make[$(MAKELEVEL)]: do not specify both release and coverage goals)
+    endif
+endif
+
+ifneq ($(filter checked,$(MAKECMDGOALS)),)
+    ifneq ($(filter debug,$(MAKECMDGOALS)),)
+        $(error make[$(MAKELEVEL)]: do not specify both checked and debug goals)
+    endif
+    ifneq ($(filter coverage,$(MAKECMDGOALS)),)
+        $(error make[$(MAKELEVEL)]: do not specify both checked and coverage goals)
     endif
 endif
 
@@ -99,11 +127,11 @@ endif
 
 ifdef DST.dir
     ifneq ($(filter clean,$(MAKECMDGOALS)),)
-        $(error make[$(MAKELEVEL)]: error: do not specify clean goal with release, debug or coverage goals)
+        $(error make[$(MAKELEVEL)]: error: do not specify clean goal with release, checked, debug or coverage goals)
     endif
 
     ifneq ($(filter realclean,$(MAKECMDGOALS)),)
-        $(error make[$(MAKELEVEL)]: error: do not specify realclean goal with release, debug or coverage goals)
+        $(error make[$(MAKELEVEL)]: error: do not specify realclean goal with release, checked, debug or coverage goals)
     endif
 
     ifneq ($(COVERAGE),0)
@@ -148,10 +176,10 @@ ifdef DST.dir
     # ^^^ - This code was disabled when building peers - that broke things, so I reverted; TBD: why was this done?
 else
     ifneq ($(filter test,$(MAKECMDGOALS)),)
-        $(error make[$(MAKELEVEL)]: error: do not specify test goal without release, debug or coverage goals)
+        $(error make[$(MAKELEVEL)]: error: do not specify test goal without release, checked, debug or coverage goals)
     endif
     ifneq ($(filter prove,$(MAKECMDGOALS)),)
-        $(error make[$(MAKELEVEL)]: error: do not specify prove goal without release, debug or coverage goals)
+        $(error make[$(MAKELEVEL)]: error: do not specify prove goal without release, checked, debug or coverage goals)
     endif
 endif
 
@@ -248,7 +276,7 @@ DST.stress.skp= $(if $(DST.stress.oks), (skipped: $(DST.stress.oks:$(DST.dir)/te
 endif
 DST.oks       = $(filter-out $(DST.rm.oks) $(DST.stress.oks),$(DST.c.oks) $(DST.cpp.oks) $(DST.pl.oks) $(DST.py.oks) $(DST.add.oks))
 DST.obj      ?= $(SRC.c:%.c=$(DST.dir)/%$(EXT.obj)) $(SRC.cpp:%.cpp=$(DST.dir)/%$(EXT.obj)) $(DST_OBJ:%=$(DST.dir)/%$(EXT.obj))
-# look for other libraries in: libname/[release/debug]/libname$(EXT.lib)
+# look for other libraries in: libname/[release/checked/debug]/libname$(EXT.lib)
 
 DEP.libs      = $(foreach PACKAGE,$(DEP.lib_pkgs),$(COM.dir)/$(PACKAGE)/$(DST.dir)/$(patsubst lib-%,%,$(PACKAGE))$(EXT.lib))
 DEP.dlls      = $(foreach PACKAGE,$(DEP.dll_pkgs),$(COM.dir)/$(PACKAGE)/$(DST.dir)/$(patsubst lib-%,%,$(PACKAGE))$(EXT.dll))
@@ -360,10 +388,10 @@ endif
 include $(TOP.dir)/mak/mak-common-shell.mak
 
 # Dependency on DST.exe was made conditional on MAKE_PEER_DEPENDENCIES; this broke things; reverted; TBD: why was this done?
-release debug coverage:  $(addprefix $(DST.dir)/,$(ADDITIONAL_EXECUTABLES)) $(DEP.dirs) $(INCLUDES) $(DST.lib) $(DST.dll) $(DST.exe) $(BLD.pkg) $(BLD.pkg.dev)
+release checked debug coverage:  $(addprefix $(DST.dir)/,$(ADDITIONAL_EXECUTABLES)) $(DEP.dirs) $(INCLUDES) $(DST.lib) $(DST.dll) $(DST.exe) $(BLD.pkg) $(BLD.pkg.dev)
 ifneq ($(DST.inc),)
     # come here if need to collect all include files for high level library; recurse for make wildcards
-	$(MAKE_RUN) $(MAKE) $(MAKE_DEBUG_SUB_MAKE_DIR) DST.dir=$(DST.dir) include
+	$(MAKE) $(MAKE_DEBUG_SUB_MAKE_DIR) DST.dir=$(DST.dir) include
 endif
 ifndef MAKE_PEER_DEPENDENTS
     # come here if       making peer dependents
@@ -373,7 +401,7 @@ else
 	@$(MAKE_PERL_ECHO) "make[$(MAKELEVEL)]: built:    $(DST.lib)$(DST.dll)$(DST.exe)"
 endif
 
-.PHONY: coverage_gitdiff coverage_clean run_tests release debug coverage remote
+.PHONY: coverage_gitdiff coverage_clean run_tests release checked debug coverage remote
 
 coverage_gitdiff :
 	@$(MAKE_PERL_ECHO) "make[$(MAKELEVEL)]: coverage: diff: finding all uncovered   lines according to gcov"
@@ -401,8 +429,8 @@ else
 # TODO: fix this so that $(LEGACY_TEST_LIST) is handled like $(DST.stress.skp) and we don't need if..else
 	@$(MAKE_PERL_ECHO) "make[$(MAKELEVEL)]: ran:      $(DST.dir): tests complete$(DST.stress.skp) (skipped: $(LEGACY_TEST_LIST))"
 endif
-ifdef DO_COVERAGE
 
+ifdef DO_COVERAGE
 	@$(MAKE_PERL_ECHO) "make[$(MAKELEVEL)]: coverage: check"
 	$(MAKE_RUN) $(COVERAGE_CHECK)
 	$(MAKE_RUN) $(DEL) $(DST.dir)$(DIR_SEP)*.c
@@ -419,6 +447,7 @@ check :
 	$(MAKE_RUN) $(MAKE) $(MAKE_DEBUG_SUB_MAKE_DIR) clean
 	$(MAKE_RUN) $(MAKE) $(MAKE_DEBUG_SUB_MAKE_DIR) convention
 	$(MAKE_RUN) $(MAKE) $(MAKE_DEBUG_SUB_MAKE_DIR) release test
+	$(MAKE_RUN) $(MAKE) $(MAKE_DEBUG_SUB_MAKE_DIR) checked test
 	$(MAKE_RUN) $(MAKE) $(MAKE_DEBUG_SUB_MAKE_DIR) debug test
 	$(MAKE_RUN) $(MAKE) $(MAKE_DEBUG_SUB_MAKE_DIR) coverage test
 	@$(MAKE_PERL_ECHO) "make[$(MAKELEVEL)]:"
@@ -528,18 +557,21 @@ $(DST.lib) : $(DST.obj) $(SRC.lib)
 BLD.dir     = $(DST.dir)/target
 BLD.dir.dev = $(DST.dir)/target-dev
 
-$(DST.dll) : $(DST.obj) $(DST.lib) $(DEP.libs) $(if $(MAKE_DEBS), $(BLD.dir)/debian/changelog.tmp,)
+$(DST.dll): $(DST.obj) $(DST.lib) $(DEP.libs) $(if $(MAKE_DEBS), $(BLD.dir)/debian/changelog.tmp,)
 	$(MAKE_RUN)$(MAKE_PERL_ECHO) "make[$(MAKELEVEL)]: building: $@"
 	$(MAKE_RUN)$(MKDIR)   $(call OSPATH,$(DST.dir)) $(TO_NUL) $(FAKE_PASS)
 ifdef MAKE_DEBS
-	$(MAKE_RUN)$(DLL_CMD) $(DLL_FLAGS) $(DLL_SONAME)$(@F).$(BLD.ver.maj) $(DLL_OUT)$@.$(BLD.ver) $(DST.obj) $(call OSPATH,$(SRC.lib))
+	$(DLL_CMD) $(DLL_SONAME)$(@F).$(DEB.ver.maj) $(DLL_OUT)$@.$(DEB.ver) $(DST.obj) $(call OSPATH,$(SRC.lib)) $(DLL_FLAGS)
 else
-	$(MAKE_RUN)$(DLL_CMD) $(DLL_FLAGS) $(DLL_SONAME)$@ $(DLL_OUT)$@ $(DST.obj) $(call OSPATH,$(SRC.lib))
+	$(DLL_CMD) $(DLL_SONAME)$@ $(DLL_OUT)$@ $(DST.obj) $(call OSPATH,$(SRC.lib)) $(DLL_FLAGS)
 endif
 
 ifdef MAKE_DEBS
-DEB_FILES= $(wildcard debian/*)
+DEB_FILES := $(wildcard debian/*)
 ifneq ($(DEB_FILES),)
+
+DEB.ver     := $(shell dpkg-parsechangelog -l debian/changelog -S version)
+DEB.ver.maj := $(firstword $(subst ., ,$(DEB.ver)))
 
 $(BLD.dir.dev):
 	$(MAKE_RUN)$(MKDIR) $@
@@ -548,8 +580,6 @@ $(BLD.dir):
 	$(MAKE_RUN)$(MKDIR) $@
 
 $(BLD.dir)/debian/changelog.tmp: debian/changelog
-	$(MAKE_RUN)$(eval BLD.ver := $(shell dpkg-parsechangelog -l debian/changelog -S version))
-	$(MAKE_RUN)$(eval BLD.ver.maj := $(firstword $(subst ., ,$(BLD.ver))))
 	$(MAKE_RUN)$(MKDIR) $(@D)
 	$(MAKE_RUN)$(COPY) $< $@
 
@@ -558,15 +588,15 @@ $(filter-out $(BLD.dir)/debian/changelog.tmp, $(DEB_FILES:%=$(BLD.dir)/%.tmp)): 
 	$(MAKE_RUN)$(COPY) $(@:$(BLD.dir)/%.tmp=%) $@
 
 $(DEB_FILES:%=$(BLD.dir)/%) : $(DEB_FILES:%=$(BLD.dir)/%.tmp)
-	$(MAKE_RUN)$(PSED_I) $(@:%=%.tmp) 's/<VERSION>/$(BLD.ver)/g'
-	$(MAKE_RUN)$(PSED_I) $(@:%=%.tmp) 's/<VERSION_MAJOR>/$(BLD.ver.maj)/g'
+	$(MAKE_RUN)$(PSED_I) $(@:%=%.tmp) 's/<VERSION>/$(DEB.ver)/g'
+	$(MAKE_RUN)$(PSED_I) $(@:%=%.tmp) 's/<VERSION_MAJOR>/$(DEB.ver.maj)/g'
 	$(MAKE_RUN)$(COPY) $(@:%=%.tmp) $@
 	$(MAKE_RUN)$(DEL) $(@:%=%.tmp)
 
 $(BLD.pkg) : $(DST.dll) $(DEB_FILES:%=$(BLD.dir)/%) $(DEP.libs)
 	$(MAKE_RUN)$(MAKE_PERL_ECHO) "make[$(MAKELEVEL)]: building deb: $@"
 	$(MAKE_RUN)$(MKDIR) $(BLD.dir)/usr/lib/
-	$(MAKE_RUN)$(COPYFILES2DIR) $(DST.dll).$(BLD.ver) $(BLD.dir)/usr/lib/
+	$(MAKE_RUN)$(COPYFILES2DIR) $(DST.dll).$(DEB.ver) $(BLD.dir)/usr/lib/
 	$(MAKE_RUN)$(COPYFILES2DIR) $(DST.lib) $(BLD.dir)/usr/lib/
 	$(MAKE_RUN)$(MKDIR) $(BLD.dir)/usr/include
 	$(MAKE_RUN)$(COPYFILES2DIR) $(SRC.inc) $(BLD.dir)/usr/include

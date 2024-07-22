@@ -175,8 +175,8 @@ COV_INIT           = $(DEL) $(DST.dir)/*.gcda $(DST.dir)/*.ok
 LINK              ?= $(CC)
 LINK_TEST         ?= $(LINK)
 LINK_OUT           = -o $(EMPTY)
-# -lm needed by ev; ceil()
-LINK_FLAGS        += -g -lm
+LINK_DLLS         += -g -lm                        # -lm is historical because it was needed by libev
+LINK_FLAGS        += $(LINK_DLLS)
 LIB_CMD            = $(MAKE_PERL_LIB)
 LIB_OUT            =
 LIB_FLAGS          =
@@ -184,10 +184,10 @@ LIB_EXTRACT        = ar x
 LIB_LIST           = ar t
 LIB_LIST_FILTER    = cat
 LIB_INDEX          = ranlib
-DLL_CMD            = $(MAKE_PERL_DLL)
-DLL_OUT            =
-DLL_SONAME         =
-DLL_FLAGS          =
+DLL_CMD            = $(CC)
+DLL_OUT            = -o
+DLL_SONAME         = -Wl,-soname,
+DLL_FLAGS          = -fPIC -shared -rdynamic $(LINK_DLLS)    # LINK_DLLS allow dpkg-shlibdeps to determine dependencies
 
 # syntax engine workaround ' (a.k.a. VIM)
 TEST_ENV_VARS      = LIBC_FATAL_STDERR_=1
@@ -277,6 +277,9 @@ endif
 CFLAGS_DEBUG       = -g
 CXXFLAGS_DEBUG     = -g
 CFLAGS_FOR_CPP     = -lstdc++
+CFLAGS_CHECKED     = -fsanitize=address
+CXXFLAGS_CHECKED   = -fsanitize=address
+LINKFLAGS_CHECKED  = -fsanitize=address
 
 ##
 # Function to fix a path name for the OS

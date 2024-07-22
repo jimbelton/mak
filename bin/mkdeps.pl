@@ -29,7 +29,7 @@ use File::Basename;
 
 my $os_src_dir = ".";       # OS specific source file directory
 my $output_dir = ".";
-my @includes   = (".");
+my @includes   = ();
 my $output_proto_rules = {};
 
 sub usage
@@ -90,83 +90,97 @@ sub source_scan
 
     while (my $line = <$in>)
     {
-        if ($line =~ /^\s*#\s*include\s*"([^"]+)/) {
-            chomp $line;
-            my $file = $1;
+        my @include_directories = ();
+        my $quiet               = 0;
 
-            for my $dir (@includes) {
-                if (-e $dir."/".$file) {
-                    printf qq[$0: DEBUG: include file     found: %s\n], $line if ( exists $ENV{MAKE_DEBUG} );
-                    push(@file_stack, $source_path);
-                    $output .= $dir."/".$file." ".source_scan($dir, $file);
-                    $file    = "";
-                    pop(@file_stack);
-                    last;
+        if ($line =~ /^\s*#\s*include\s*"([^"]+)"/) {
+            push(@include_directories, ".");
+        }
+        elsif ($line =~ /^\s*#\s*include\s*<([^>]+)>/) {
+            $quiet = 1;
+        }
+        else {
+            next;
+        }
+
+        chomp $line;
+        my $file = $1;
+        push(@include_directories, @includes);    # Add the includes from the command line
+
+        for my $dir (@include_directories) {
+            if (-e $dir."/".$file) {
+                printf qq[$0: DEBUG: include file     found: %s\n], $line if ( exists $ENV{MAKE_DEBUG} );
+                push(@file_stack, $source_path);
+                $output .= $dir."/".$file." ".source_scan($dir, $file);
+                $file    = "";
+                pop(@file_stack);
+                last;
+            }
+        }
+
+        # Include file not found in the include path.
+        #
+        if ($file) {
+            # Prototype file: Add to the dependencies, and add a rule to generate it
+            # in the output subdirectory of the directory containing the file that included it.
+            #
+            if ($file =~ /^(.+)-proto.h$/) {
+                printf qq[$0: DEBUG: proto   file not found: %s\n], $line if ( exists $ENV{MAKE_DEBUG} );
+                my $src  = $1;
+                my $leaf = ($source_dir eq ".") ? basename(cwd()) : basename($source_dir);
+                $output .= $source_dir."/".$output_dir."/".$file." ";
+
+                my $ext = 'c';
+                $ext = 'cpp' if ! -f "$source_dir/$src.$ext";
+                $ext = undef if ! -f "$source_dir/$src.$ext";
+                if (defined $ext) {
+                    my $tmp_target = "$source_dir/$output_dir/%-proto.h";
+                    my $tmp_mak_macro = uc ( $tmp_target );
+                        $tmp_mak_macro =~ s~\.~_DOT_~gs;
+                        $tmp_mak_macro =~ s~[^a-z0-9]~_~gis;
+                        $tmp_mak_macro =~ s~[^a-z0-9]~_~gis;
+                    $output_proto_rules->{$file} =
+                            "ifndef $tmp_mak_macro\n"
+                        ."$tmp_mak_macro := 1\n"
+                        ."$tmp_target: $source_dir/%.$ext\n"
+                        ."\t\@\$(MAKE_PERL_ECHO) \"make[\$(MAKELEVEL)]: building: \$\@\"\n"
+                        ."\t\$(MAKE_RUN) cd $source_dir && \$(PERL) \$(TOP.dir)/mak/bin/genxface.pl -o $output_dir \$(notdir \$*.$ext)\n"
+                        ."endif\n\n";
+                }
+                elsif ($src eq $leaf) {
+                    my $tmp_target = "$source_dir/$output_dir/$leaf-proto.h";
+                    my $tmp_mak_macro = uc ( $tmp_target );
+                        $tmp_mak_macro =~ s~\.~_DOT_~gs;
+                        $tmp_mak_macro =~ s~[^a-z0-9]~_~gis;
+                        $tmp_mak_macro =~ s~[^a-z0-9]~_~gis;
+                    $output_proto_rules->{$file} =
+                            "ifndef $tmp_mak_macro\n"
+                        ."$tmp_mak_macro := 1\n"
+                        ."$tmp_target: \$(wildcard $source_dir/*.h) \$(wildcard $source_dir/*.c) \$(wildcard $source_dir/*.cpp)\n"
+                        ."\t\@\$(MAKE_PERL_ECHO) \"make[\$(MAKELEVEL)]: building: \$\@\"\n"
+                        ."\t\$(MAKE_RUN) cd $source_dir && \$(PERL) \$(TOP.dir)/mak/bin/genxface.pl -d -o $output_dir\n"
+                        ."endif\n\n";
+                }
+                else {
+                    warn("mkdeps.pl: warning: Can't generate prototype file '$file' in directory '$source_dir'");
                 }
             }
 
-            # Include file not found in the include path.
+            # Not a generated file.  This is hokey, because this dependency just gets lost.
             #
-            if ($file) {
-                # Prototype file: Add to the dependencies, and add a rule to generate it
-                # in the output subdirectory of the directory containing the file that included it.
-                #
-                if ($file =~ /^(.+)-proto.h$/) {
-                    printf qq[$0: DEBUG: proto   file not found: %s\n], $line if ( exists $ENV{MAKE_DEBUG} );
-                    my $src  = $1;
-                    my $leaf = ($source_dir eq ".") ? basename(cwd()) : basename($source_dir);
-                    $output .= $source_dir."/".$output_dir."/".$file." ";
-
-                    my $ext = 'c';
-                    $ext = 'cpp' if ! -f "$source_dir/$src.$ext";
-                    $ext = undef if ! -f "$source_dir/$src.$ext";
-                    if (defined $ext) {
-                        my $tmp_target = "$source_dir/$output_dir/%-proto.h";
-                        my $tmp_mak_macro = uc ( $tmp_target );
-                           $tmp_mak_macro =~ s~\.~_DOT_~gs;
-                           $tmp_mak_macro =~ s~[^a-z0-9]~_~gis;
-                           $tmp_mak_macro =~ s~[^a-z0-9]~_~gis;
-                        $output_proto_rules->{$file} =
-                             "ifndef $tmp_mak_macro\n"
-                            ."$tmp_mak_macro := 1\n"
-                            ."$tmp_target: $source_dir/%.$ext\n"
-                            ."\t\@\$(MAKE_PERL_ECHO) \"make[\$(MAKELEVEL)]: building: \$\@\"\n"
-                            ."\t\$(MAKE_RUN) cd $source_dir && \$(PERL) \$(TOP.dir)/mak/bin/genxface.pl -o $output_dir \$(notdir \$*.$ext)\n"
-                            ."endif\n\n";
-                    }
-                    elsif ($src eq $leaf) {
-                        my $tmp_target = "$source_dir/$output_dir/$leaf-proto.h";
-                        my $tmp_mak_macro = uc ( $tmp_target );
-                           $tmp_mak_macro =~ s~\.~_DOT_~gs;
-                           $tmp_mak_macro =~ s~[^a-z0-9]~_~gis;
-                           $tmp_mak_macro =~ s~[^a-z0-9]~_~gis;
-                        $output_proto_rules->{$file} =
-                             "ifndef $tmp_mak_macro\n"
-                            ."$tmp_mak_macro := 1\n"
-                            ."$tmp_target: \$(wildcard $source_dir/*.h) \$(wildcard $source_dir/*.c) \$(wildcard $source_dir/*.cpp)\n"
-                            ."\t\@\$(MAKE_PERL_ECHO) \"make[\$(MAKELEVEL)]: building: \$\@\"\n"
-                            ."\t\$(MAKE_RUN) cd $source_dir && \$(PERL) \$(TOP.dir)/mak/bin/genxface.pl -d -o $output_dir\n"
-                            ."endif\n\n";
-                    }
-                    else {
-                        warn("mkdeps.pl: warning: Can't generate prototype file '$file' in directory '$source_dir'");
-                    }
-                }
-
-                # Not a generated file.  This is hokey, because this dependency just gets lost.
-                #
-                else {
-                    printf qq[$0: DEBUG: include file not found:*%s\n], $line if ( exists $ENV{MAKE_DEBUG} );
-                    warn("mkdeps.pl: warning: Can't find included file '$file'");
-                }
-            } # if ($file)
-        } # if ($line =~ /^\s*#\s*include\s*"([^"]+)/)
+            elsif (not $quiet) {
+                printf qq[$0: DEBUG: include file not found:*%s\n], $line if ( exists $ENV{MAKE_DEBUG} );
+                warn("mkdeps.pl: warning: Can't find included file '$file'");
+            }
+        } # if ($file)
     } # while (my $line = <$in>)
 
     return $output;
 }
 
 # Custom option processing.
+
+my $fatal_error = "";
 
 while ($ARGV[0] && substr($ARGV[0], 0, 1) =~ /[-\/]/) {
     my $value;
@@ -184,17 +198,8 @@ while ($ARGV[0] && substr($ARGV[0], 0, 1) =~ /[-\/]/) {
         elsif ($value =~ m~dll\-.*/build\-~) {
             # don't worry if missing include folder is a dll
         }
-        elsif ($value ne $os_src_dir) {
-            # todo: figure out a way to make make stop on the following error (instead of flowery highlighting workaround)
-            die <<EOL
-
-vvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvv
-vvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvv
-mkdeps.pl: Error: include directory $value: $!
-^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
-^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
-
-EOL
+        elsif ($value ne $os_src_dir and $fatal_error eq "") {
+            $fatal_error = "mkdeps.pl: Error: include directory $value: $!";
         }
     }
 
@@ -216,21 +221,29 @@ if (!-e $ARGV[0]) {
     }
 }
 
+my $out_file;
+open($out_file, ">$output_dir/$source_file_stripped.d")
+    or die("mkdep.pl: Error: Unable to create file $output_dir/$source_file_stripped.d");
+
+if ($fatal_error) {
+    print $out_file ("\$(error ".$fatal_error.")\n");    # This should cause the make to bomb out with the fatal error
+    close($out_file);
+    die($fatal_error);
+}
+
 # Generate dependency file; outputs: e.g.:
 # build-debug/sxe.o build-debug/sxe.d: ../lib-ev/ev.h ../lib-mock/mock.h ./sxe.h ../lib-ev/ev.h ./build-debug/sxe-proto.h ./sxe-log.h ./build-debug/sxe-log-proto.h sxe.c GNUmakefile
 
 my $ext_obj = ($OSNAME eq "MSWin32" ? "obj" : "o");
 my $output  = source_scan(".", $ARGV[0]);
-my $out_file;
 
-open($out_file, ">$output_dir/$source_file_stripped.d")
-    or die("mkdep.pl: Error: Unable to create file $output_dir/$source_file_stripped.d");
 #print $out_file $output_proto_rules->{$_} foreach sort keys %$output_proto_rules;
 foreach my $file ( sort keys %{ $output_proto_rules } ) {
     my $this_output_proto_rule = $output_proto_rules->{$file};
        $this_output_proto_rule =~ s~replace-with-this-d-file~$output_dir/$source_file_stripped.d~;
     print $out_file $this_output_proto_rule;
 }
+
 print $out_file ("$output_dir/$source_file_stripped.$ext_obj: \\\n");
 {
     my $h;
@@ -241,6 +254,7 @@ print $out_file ("$output_dir/$source_file_stripped.$ext_obj: \\\n");
         print $out_file ("    $dep \\\n");
     }
 }
+
 print $out_file ("    $ARGV[0] \\\n");
 print $out_file ("    GNUmakefile\n");
 print $out_file ("\n");
@@ -255,6 +269,7 @@ print $out_file ("$output_dir/$source_file_stripped.d:: \\\n");
         print $out_file ("    $dep \\\n");
     }
 }
+
 print $out_file ("    $ARGV[0] \\\n");
 print $out_file ("    GNUmakefile\n");
 print $out_file ("\t\$(MAKE_RUN) \$(TOUCH) $output_dir/$source_file_stripped.d\n");
